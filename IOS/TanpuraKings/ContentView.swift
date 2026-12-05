@@ -44,6 +44,8 @@ struct ContentView: View {
     // −1 = Lower Octave, 0 = Mid Octave (default), +1 = Higher Octave.
     @AppStorage("selectedOctave") private var selectedOctave: Int = 0
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         VStack(spacing: 0) {
             // Custom binding intercepts tab taps so we can show the transition
@@ -96,6 +98,26 @@ struct ContentView: View {
         .onAppear {
             AudioManager.shared.initializeIfNeeded()
             AudioManager.shared.updateOctave(selectedOctave)
+        }
+        // Follow the engine when playback changes outside the keyboard
+        // (lock-screen Stop/Pause/Play, headset button, interruptions).
+        .onReceive(NotificationCenter.default.publisher(for: AudioManager.activeNotesChanged)) { note in
+            guard let engineNotes = note.userInfo?["notes"] as? [String: Float] else { return }
+            let names = Set(engineNotes.keys)
+            guard names != activeNotes else { return }
+            activeNotes = names
+            activeNoteVolumes = engineNotes.reduce(into: [:]) { result, entry in
+                result[entry.key] = activeNoteVolumes[entry.key] ?? entry.value
+            }
+        }
+        // Never keep the mic open while the app is in the background.
+        .onChange(of: scenePhase) { _, phase in
+            guard selectedTab == .tuner else { return }
+            switch phase {
+            case .background: TunerManager.shared.stop()
+            case .active:     TunerManager.shared.start()
+            default:          break
+            }
         }
         // Drone → Tuner transition overlay
         .overlay {

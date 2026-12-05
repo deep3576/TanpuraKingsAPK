@@ -656,9 +656,13 @@ final class AudioManager: NSObject {
     func playNote(_ noteName: String, masterVolume: Float, noteVolume: Float = 1.0) {
         queue.async { [weak self] in
             guard let self = self else { return }
-            guard self.isInitialized else { return }
-            guard self.activeNotes.count < MAX_ACTIVE_NOTES else { return }
-            guard self.activeNotes[noteName] == nil else { return }
+            // A rejected note must still resync the UI, which already lit the key.
+            guard self.isInitialized,
+                  self.activeNotes.count < MAX_ACTIVE_NOTES,
+                  self.activeNotes[noteName] == nil else {
+                self.updateNowPlayingInfo()
+                return
+            }
             // Clear any stale lock-screen snapshot.
             self.pausedSnapshot = [:]
 
@@ -667,6 +671,7 @@ final class AudioManager: NSObject {
             // so no per-note file load is needed — no blocking I/O here.
             guard let buffer = self.baseBuffer else {
                 debugLog("AudioManager: base buffer not loaded — cannot play \(noteName)")
+                self.updateNowPlayingInfo()
                 return
             }
 
@@ -988,13 +993,19 @@ final class AudioManager: NSObject {
         }
     }
 
-    func stopAllNotes() {
+    /// Stops every note. `keepSnapshot` (lock-screen / headset Pause) remembers
+    /// the notes so Play can resume them; a plain stop forgets them.
+    func stopAllNotes(keepSnapshot: Bool = false) {
         queue.async { [weak self] in
             guard let self = self else { return }
-            // Persist which notes were playing so the lock-screen Play button
-            // can restore them without the user needing to open the app.
-            if !self.activeNotes.isEmpty {
-                self.pausedSnapshot = self.activeNotes.mapValues { $0.volume }
+            if keepSnapshot {
+                // Persist which notes were playing so the lock-screen Play button
+                // can restore them without the user needing to open the app.
+                if !self.activeNotes.isEmpty {
+                    self.pausedSnapshot = self.activeNotes.mapValues { $0.volume }
+                }
+            } else {
+                self.pausedSnapshot = [:]
             }
             // Use fadeAndTeardown (not immediate teardown) to avoid an audible
             // click/pop when Stop is triggered from the lock screen or tab switch.
@@ -1091,7 +1102,7 @@ final class AudioManager: NSObject {
         }
     }
 
-    // MARK: - Now Playing + Remote Commands (lock screen / CarPlay / headphones)
+    // MARK: - Now Playing + Remote Commands (lock screen / headphones)
 
     /// Registers play/pause/stop handlers with MPRemoteCommandCenter exactly once.
     /// Idempotent — safe to call from initializeIfNeeded().
@@ -1110,7 +1121,7 @@ final class AudioManager: NSObject {
             $0.isEnabled = false
         }
 
-        // Stop / Pause → snapshot active notes then stop them
+        // Stop → end playback fully. Pause → snapshot notes so Play can resume.
         cc.stopCommand.isEnabled = true
         cc.stopCommand.addTarget { [weak self] _ in
             self?.stopAllNotes()
@@ -1119,7 +1130,7 @@ final class AudioManager: NSObject {
 
         cc.pauseCommand.isEnabled = true
         cc.pauseCommand.addTarget { [weak self] _ in
-            self?.stopAllNotes()
+            self?.stopAllNotes(keepSnapshot: true)
             return .success
         }
 
@@ -1139,18 +1150,18 @@ final class AudioManager: NSObject {
                 if self.activeNotes.isEmpty {
                     self.resumeFromSnapshot()
                 } else {
-                    self.stopAllNotes()
+                    self.stopAllNotes(keepSnapshot: true)
                 }
             }
             return .success
         }
     }
 
-    // Thread-safe snapshot of the currently active note keys.
-    // Read by CarPlaySceneDelegate on the main thread to build its browse list.
-    var activeNoteNames: Set<String> {
-        queue.sync { Set(activeNotes.keys) }
-    }
+    /// Posted on the main queue whenever the playing notes change, with
+    /// userInfo["notes"]: [String: Float] (note name → per-note volume).
+    /// The UI listens so its keys and timer follow lock-screen / headset /
+    /// interruption changes, not just its own taps.
+    static let activeNotesChanged = Notification.Name("tanpuraActiveNotesChanged")
 
     /// Updates MPNowPlayingInfoCenter with the current active note names.
     /// Call this from the audio queue whenever activeNotes changes.
@@ -1159,16 +1170,16 @@ final class AudioManager: NSObject {
         // Accessing self.pausedSnapshot inside DispatchQueue.main.async would be
         // a data race — the audio queue can mutate it while the main queue reads it.
         let names          = activeNotes.keys.sorted()
+        let noteVolumes    = activeNotes.mapValues { $0.volume }
         let playing        = !names.isEmpty
         let snapshotNames  = pausedSnapshot.keys.sorted()   // captured on audio queue ✓
         let hasSnapshot    = !snapshotNames.isEmpty
 
         DispatchQueue.main.async {
-            // Notify CarPlaySceneDelegate (and any other observer) that the
-            // active-notes set has changed so it can refresh its browse list.
             NotificationCenter.default.post(
-                name: Notification.Name("tanpuraActiveNotesChanged"),
-                object: nil
+                name: AudioManager.activeNotesChanged,
+                object: nil,
+                userInfo: ["notes": noteVolumes]
             )
 
             // Remove the widget only when nothing is playing AND there is

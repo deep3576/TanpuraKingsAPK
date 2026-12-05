@@ -109,7 +109,7 @@ final class InterstitialAdManager: ObservableObject {
     /// Show the interstitial if one is ready.
     /// - Parameters:
     ///   - onDismissed: Called after the ad is dismissed or if no ad is shown.
-    ///   - ignoreCooldown: Skip the 3-minute cooldown (use for splash-screen ads).
+    ///   - ignoreCooldown: Skip the 3-minute cooldown.
     func showIfReady(onDismissed: (() -> Void)? = nil, ignoreCooldown: Bool = false) {
         if !ignoreCooldown {
             guard Date().timeIntervalSince(lastShowTime) >= minInterval else {

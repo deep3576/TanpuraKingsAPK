@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Tanpura Kings uses the microphone for the built-in chromatic tuner to detect the pitch you sing or play. Audio is processed only on this device — nothing is recorded or sent anywhere.</string>
 	<key>NSUserTrackingUsageDescription</key>
@@ -94,9 +94,6 @@
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
-		<!-- UISceneConfigurations (CarPlay) is intentionally omitted until
-		     the com.apple.developer.carplay-audio entitlement is approved.
-		     See CarPlaySceneDelegate.swift for full restore instructions. -->
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>

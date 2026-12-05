@@ -5,14 +5,12 @@ import SwiftUI
 let toTunerStages: [(Float, String)] = [
     (0.25, "Stopping drone..."),
     (0.55, "Starting microphone..."),
-    (0.80, "Loading advertisement..."),
     (1.00, "Ready!")
 ]
 
 let toDroneStages: [(Float, String)] = [
     (0.25, "Stopping tuner..."),
     (0.55, "Initializing drone..."),
-    (0.80, "Loading advertisement..."),
     (1.00, "Ready!")
 ]
 
@@ -149,7 +147,8 @@ struct TabTransitionView: View {
 
         await MainActor.run {
             if InterstitialAdManager.shared.isReady {
-                InterstitialAdManager.shared.showIfReady(onDismissed: onFinished, ignoreCooldown: true)
+                // Respect the 3-minute cooldown so switching tabs doesn't show an ad every time.
+                InterstitialAdManager.shared.showIfReady(onDismissed: onFinished)
             } else {
                 onFinished()
             }
