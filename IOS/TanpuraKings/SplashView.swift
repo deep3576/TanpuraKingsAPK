@@ -5,7 +5,6 @@ private let loadingStages: [(Float, String)] = [
     (0.35, "Loading tanpura samples..."),
     (0.55, "Preparing sound effects..."),
     (0.75, "Tuning strings..."),
-    (0.90, "Loading advertisements..."),
     (1.00, "Ready!")
 ]
 
@@ -121,13 +120,6 @@ struct SplashView: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
         }
 
-        // Poll for ad ready (up to 2 more seconds)
-        var waited: Double = 0
-        while waited < 2.0 && !InterstitialAdManager.shared.isReady {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            waited += 0.1
-        }
-
         // Final step
         await MainActor.run {
             progress = 1.0
@@ -135,12 +127,7 @@ struct SplashView: View {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
 
-        await MainActor.run {
-            if InterstitialAdManager.shared.isReady {
-                InterstitialAdManager.shared.showIfReady(onDismissed: onFinished, ignoreCooldown: true)
-            } else {
-                onFinished()
-            }
-        }
+        // No interstitial at launch — AdMob policy disallows ads on app open.
+        await MainActor.run { onFinished() }
     }
 }

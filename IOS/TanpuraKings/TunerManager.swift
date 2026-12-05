@@ -30,15 +30,21 @@ final class TunerManager: ObservableObject {
     private var pendingNote: String = ""
     private var pendingNoteCount: Int = 0
 
+    // False once stop() is called, so a permission prompt that resolves
+    // afterwards (e.g. the app went to the background) doesn't open the mic.
+    private var wantsListening = false
+
     private init() {}
 
     // MARK: - Control
 
     func start() {
         guard !isListening else { return }
+        wantsListening = true
         Task { @MainActor [weak self] in
             guard let self = self else { return }
             let granted = await AVAudioApplication.requestRecordPermission()
+            guard self.wantsListening, !self.isListening else { return }
             if granted {
                 self.beginListening()
             } else {
@@ -49,6 +55,7 @@ final class TunerManager: ObservableObject {
     }
 
     func stop() {
+        wantsListening = false
         guard isListening else { return }
         if tapInstalled {
             inputEngine.inputNode.removeTap(onBus: 0)
@@ -64,6 +71,10 @@ final class TunerManager: ObservableObject {
         pendingNote = ""
         pendingNoteCount = 0
 
+        restorePlaybackSession()
+    }
+
+    private func restorePlaybackSession() {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [])
@@ -89,6 +100,14 @@ final class TunerManager: ObservableObject {
 
         let input = inputEngine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // No usable input (no mic / route unavailable): installTap would
+        // raise an uncatchable exception on a 0 Hz or 0-channel format.
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            debugLog("Tuner: no audio input available")
+            noteName = "No mic"
+            restorePlaybackSession()
+            return
+        }
         sampleRate = format.sampleRate
 
         let bufferSize: AVAudioFrameCount = 2048
@@ -104,6 +123,9 @@ final class TunerManager: ObservableObject {
             isListening = true
         } catch {
             debugLog("Tuner: engine start error: \(error)")
+            input.removeTap(onBus: 0)
+            tapInstalled = false
+            restorePlaybackSession()
         }
     }
 

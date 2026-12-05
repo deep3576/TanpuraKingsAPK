@@ -18,8 +18,7 @@ struct TanpuraKingsApp: App {
         ]
         #endif
         MobileAds.shared.start()
-        // Start loading the interstitial immediately so it's ready by the
-        // time the splash finishes.
+        // Preload the interstitial for the first (cooldown-limited) tab switch.
         InterstitialAdManager.shared.load()
     }
 
